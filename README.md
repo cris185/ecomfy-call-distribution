@@ -25,9 +25,10 @@ pnpm dev       # API en http://localhost:4000 y web en http://localhost:5173
 
 Abrir **http://localhost:5173**. Los datos de ejemplo son 3 campañas y 5 agentes.
 
-Los archivos `.env` son opcionales: cada variable tiene un valor por defecto que funciona
-con el `docker-compose.yml` de este repositorio. Para cambiar algo, copia
-`apps/api/.env.example` a `apps/api/.env` y `apps/web/.env.example` a `apps/web/.env`.
+`pnpm bootstrap` crea `apps/api/.env` y `apps/web/.env` a partir de los `.env.example`
+si no existen. Los valores de ejemplo funcionan con el `docker-compose.yml` de este
+repositorio (Postgres en el puerto **5433**, para no chocar con un Postgres local). Cada
+variable está explicada en su `.env.example`.
 
 `pnpm db:reset` deja la base como recién instalada.
 

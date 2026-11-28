@@ -7,7 +7,8 @@
   },
   "scripts": {
     "db:up": "docker compose up -d --wait db",
-    "bootstrap": "pnpm install && pnpm --filter @ecomfy/api exec prisma generate && pnpm db:up && pnpm --filter @ecomfy/api db:migrate && pnpm --filter @ecomfy/api db:seed",
+    "env:init": "node -e \"const fs=require('fs');for(const d of ['apps/api','apps/web']){if(!fs.existsSync(d+'/.env'))fs.copyFileSync(d+'/.env.example',d+'/.env')}\"",
+    "bootstrap": "pnpm env:init && pnpm install && pnpm --filter @ecomfy/api exec prisma generate && pnpm db:up && pnpm --filter @ecomfy/api db:migrate && pnpm --filter @ecomfy/api db:seed",
     "db:reset": "pnpm db:up && pnpm --filter @ecomfy/api db:reset",
     "dev": "pnpm db:up && pnpm --parallel --filter @ecomfy/api --filter @ecomfy/web dev",
     "test": "pnpm db:up && pnpm --filter @ecomfy/api test",
