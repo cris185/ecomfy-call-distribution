@@ -6,6 +6,8 @@ export interface DistributionSettings {
   callAnswerTimeoutMs: number;
   wrapUpMs: number;
   reconnectGraceMs: number;
+  /** How many agents ring at once for one call; 0 rings every eligible agent. */
+  ringGroupSize: number;
 }
 
 export interface Ctx {

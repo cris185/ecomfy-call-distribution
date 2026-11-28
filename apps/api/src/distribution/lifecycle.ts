@@ -35,7 +35,7 @@ export async function ingestCall(ctx: Ctx, fx: Effects, incoming: IncomingCall):
       });
       local.calls.add(call.id);
       local.wakeups.push(deadline);
-      await settleOpenCall(tx, call, now, local);
+      await settleOpenCall(tx, call, now, local, ctx.settings.ringGroupSize);
       return call.id;
     });
     return { callId, duplicate: false };
@@ -68,6 +68,7 @@ async function closeOpenCall(
   const agentIds = ringing.map((offer) => offer.agentId);
   if (agentIds.length) fx.cancelled.push({ agentIds, payload: { callId: call.id, reason: outcome.reason } });
   agentIds.forEach((id) => fx.agents.add(id));
+  fx.agentsFreed.push(...agentIds);
   fx.calls.add(call.id);
 }
 
@@ -142,6 +143,7 @@ export async function bridgeFailed(ctx: Ctx, fx: Effects, callId: string, agentI
       where: { callId_agentId: { callId, agentId } },
       data: { status: 'CANCELLED', cancelReason: 'bridge_failed' },
     });
+    await tx.callOffer.deleteMany({ where: { callId, status: 'LOST' } });
     await tx.agent.update({ where: { id: agentId }, data: { status: 'OFFLINE', statusSince: now } });
     const reopened = await tx.call.update({
       where: { id: callId },
@@ -151,7 +153,7 @@ export async function bridgeFailed(ctx: Ctx, fx: Effects, callId: string, agentI
     await recordEvent(tx, callId, 'bridge_failed', now, agentId);
     local.agents.add(agentId);
     local.calls.add(callId);
-    if (reopened.deadline > now) await settleOpenCall(tx, reopened, now, local);
+    if (reopened.deadline > now) await settleOpenCall(tx, reopened, now, local, ctx.settings.ringGroupSize);
   });
 }
 

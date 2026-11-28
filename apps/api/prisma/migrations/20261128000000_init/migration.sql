@@ -152,3 +152,6 @@ ALTER TABLE "call_events" ADD CONSTRAINT "call_events_call_id_fkey" FOREIGN KEY 
 -- and at most one live call per agent. Prisma cannot express partial indexes.
 CREATE UNIQUE INDEX "call_offers_one_accepted_per_call" ON "call_offers"("call_id") WHERE "status" = 'ACCEPTED';
 CREATE UNIQUE INDEX "calls_one_active_per_agent" ON "calls"("winner_agent_id") WHERE "status" IN ('ASSIGNED', 'CONNECTED');
+-- An agent rings for one call at a time. Concurrent offers to the same agent from two
+-- different calls collide here and the second insert is skipped (ON CONFLICT DO NOTHING).
+CREATE UNIQUE INDEX "call_offers_one_pending_per_agent" ON "call_offers"("agent_id") WHERE "status" = 'PENDING';

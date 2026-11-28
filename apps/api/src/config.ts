@@ -10,6 +10,7 @@ const schema = z.object({
   CALL_ANSWER_TIMEOUT_MS: ms(30_000),
   WRAP_UP_MS: ms(5_000),
   RECONNECT_GRACE_MS: ms(10_000),
+  RING_GROUP_SIZE: z.coerce.number().int().nonnegative().default(5),
   OFFER_ACK_TIMEOUT_MS: ms(5_000),
   SWEEP_INTERVAL_MS: ms(1_000),
   SIM_WEBHOOK_SECRET: z.string().min(16).default('change-me-simulated-provider-secret'),

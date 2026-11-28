@@ -36,6 +36,7 @@ const container = buildContainer({
     callAnswerTimeoutMs: config.CALL_ANSWER_TIMEOUT_MS,
     wrapUpMs: config.WRAP_UP_MS,
     reconnectGraceMs: config.RECONNECT_GRACE_MS,
+    ringGroupSize: config.RING_GROUP_SIZE,
   },
   notifier: gateway,
   scheduler,

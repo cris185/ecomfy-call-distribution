@@ -26,16 +26,22 @@ export async function withdrawOffers(
       local.cancelled.push({ agentIds: [agentId], payload: { callId, reason } });
       local.agents.add(agentId);
       local.calls.add(callId);
-      if (call.status === 'RINGING' && call.deadline > now) await settleOpenCall(tx, call, now, local);
+      if (call.status === 'RINGING' && call.deadline > now) await settleOpenCall(tx, call, now, local, ctx.settings.ringGroupSize);
     });
   }
 }
 
-/** Rings a newly free agent for the calls already waiting that they can take, oldest first. */
+const isRinging = async (ctx: Ctx, agentId: string) =>
+  (await ctx.prisma.callOffer.count({ where: { agentId, status: 'PENDING' } })) > 0;
+
+/**
+ * Rings a newly free agent for the oldest waiting call they can take. Walks the queue
+ * oldest first and stops as soon as the agent is ringing (one call at a time).
+ */
 export async function offerWaitingCalls(ctx: Ctx, fx: Effects, agentId: string): Promise<void> {
   const now = ctx.clock.now();
   const agent = await ctx.prisma.agent.findUnique({ where: { id: agentId }, include: { campaigns: true } });
-  if (!agent || agent.status !== 'AVAILABLE' || !agent.connected) return;
+  if (!agent || agent.status !== 'AVAILABLE' || !agent.connected || (await isRinging(ctx, agentId))) return;
   const waiting = await ctx.prisma.call.findMany({
     where: {
       status: { in: OPEN },
@@ -51,8 +57,9 @@ export async function offerWaitingCalls(ctx: Ctx, fx: Effects, agentId: string):
   for (const { id } of waiting) {
     await withCallLock(ctx, id, fx, async (tx, call, local) => {
       if (!isOpenCallStatus(call.status) || call.deadline <= now) return;
-      await settleOpenCall(tx, call, now, local);
+      await settleOpenCall(tx, call, now, local, ctx.settings.ringGroupSize);
     });
+    if (await isRinging(ctx, agentId)) return;
   }
 }
 

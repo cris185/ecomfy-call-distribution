@@ -61,6 +61,7 @@ export async function acceptOffer(ctx: Ctx, fx: Effects, callId: string, agentId
       const loserIds = losers.map((loser) => loser.agentId);
       if (loserIds.length) local.taken.push({ agentIds: loserIds, payload: { callId, winnerName: winner.name } });
       loserIds.forEach((id) => local.agents.add(id));
+      local.agentsFreed.push(...loserIds);
       local.agents.add(agentId);
       local.calls.add(callId);
       local.bridges.push({ provider: call.provider, callId, providerCallId: call.providerCallId, agentId });
@@ -87,8 +88,9 @@ export async function rejectOffer(ctx: Ctx, fx: Effects, callId: string, agentId
     if (offer.count !== 1) throw new DomainError('OFFER_NOT_PENDING', 'This agent has no open offer for the call');
     await recordEvent(tx, callId, 'rejected', now, agentId);
     local.agents.add(agentId);
+    local.agentsFreed.push(agentId);
     local.calls.add(callId);
-    if (call.status === 'RINGING' && call.deadline > now) await settleOpenCall(tx, call, now, local);
+    if (call.status === 'RINGING' && call.deadline > now) await settleOpenCall(tx, call, now, local, ctx.settings.ringGroupSize);
   });
   if (found === null) throw new DomainError('NOT_FOUND', 'Call not found');
 }

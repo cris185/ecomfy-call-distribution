@@ -48,6 +48,15 @@ ASSIGNED ──(el proveedor no logra conectar al agente)───────�
   si es elegible, empezando por la llamada más antigua.
 - **Rechazo:** un agente que rechaza no vuelve a recibir esa llamada. Si ya no quedan
   ofertas abiertas, la llamada vuelve a `QUEUED` hasta que venza la ventana.
+- **Un agente timbra con una sola llamada a la vez, la más antigua primero.** Cada
+  llamada suena a la vez en todos los agentes elegibles que estén libres para timbrar;
+  lo que no ocurre es que un agente suene con 500 llamadas a la vez cuando hay cola.
+  Razones: un teléfono real suena con una llamada; el reparto es justo (FIFO); y el
+  costo de aceptar no crece con la cola. Sin esta regla, con 500 llamadas esperando y
+  50 agentes, cada aceptación tendría que retirar 499 ofertas, con riesgo de
+  interbloqueos. Un índice único parcial (`call_offers_one_pending_per_agent`) lo
+  garantiza en la base. Cuando la oferta de un agente termina (la perdió, la rechazó,
+  colgó el prospecto o venció), se le ofrece la siguiente llamada en espera.
 
 ## 2. Asignación única (concurrencia)
 
