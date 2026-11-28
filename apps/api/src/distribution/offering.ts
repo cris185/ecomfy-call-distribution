@@ -26,6 +26,52 @@ export const toOfferPayload = (call: LockedCall, offeredAt: Date): OfferPayload 
 });
 
 /**
+ * The eligible agents free to ring for this call, longest idle first, locked with
+ * SKIP LOCKED: calls arriving together each take different agents instead of queueing
+ * behind one another for the same few. Measured: with 500 simultaneous calls and 500
+ * agents, plain ordering made every call wait for the same five agents (p50 to assign
+ * 12.5 s); skipping locked rows spreads them out.
+ */
+async function lockFreeCandidates(tx: Tx, call: LockedCall, limit: number | null): Promise<Array<{ id: string }>> {
+  return tx.$queryRaw<Array<{ id: string }>>`
+    SELECT a.id FROM agents a
+    WHERE a.status = 'AVAILABLE' AND a.connected
+      AND ${call.vertical} = ANY (a.verticals)
+      AND EXISTS (SELECT 1 FROM agent_campaigns ac WHERE ac.agent_id = a.id AND ac.campaign_id = ${call.campaignId})
+      AND NOT EXISTS (
+        SELECT 1 FROM call_offers o
+        WHERE o.agent_id = a.id
+          AND (o.status = 'PENDING' OR (o.call_id = ${call.id} AND o.status::text = ANY (${BLOCKING_OFFER_STATUSES})))
+      )
+    ORDER BY a.last_call_ended_at ASC NULLS FIRST, a.status_since ASC, a.id ASC
+    LIMIT ${limit}
+    FOR UPDATE OF a SKIP LOCKED`;
+}
+
+/**
+ * Adaptive ring group. Ringing five agents for one call buys the fastest responder of
+ * five, but it ties up five agents for one assignment. When other calls are waiting with
+ * nobody ringing for them, that trade is wrong: each call rings one agent (longest idle)
+ * so free agents spread over the backlog. Once the backlog clears, calls ring the full
+ * group again, and calls already ringing pick up agents as they free up.
+ *
+ * Measured with 500 simultaneous calls and 500 agents: a fixed group of 5 assigned about
+ * 30 calls per second after the first burst; see docs/load-test-*.md for the numbers.
+ */
+async function effectiveGroupSize(tx: Tx, call: LockedCall, now: Date, ringGroupSize: number): Promise<number> {
+  const backlog = await tx.call.count({
+    where: {
+      id: { not: call.id },
+      status: { in: ['RECEIVED', 'QUEUED'] },
+      deadline: { gt: now },
+      campaignId: call.campaignId,
+      vertical: call.vertical,
+    },
+  });
+  return backlog > 0 ? 1 : ringGroupSize;
+}
+
+/**
  * Rings, at the same time, the eligible agents who are free to ring: available, with a
  * console connected, in the call's campaign, able to sell its vertical, not ringing for
  * another call, and not already done with this one. Longest idle first, up to the ring
@@ -43,26 +89,13 @@ export async function offerToEligibleAgents(
   fx: Effects,
   ringGroupSize: number,
 ): Promise<number> {
-  let slots: number | undefined;
+  let slots: number | null = null;
   if (ringGroupSize > 0) {
-    slots = ringGroupSize - (await tx.callOffer.count({ where: { callId: call.id, status: 'PENDING' } }));
+    slots = (await effectiveGroupSize(tx, call, now, ringGroupSize)) -
+      (await tx.callOffer.count({ where: { callId: call.id, status: 'PENDING' } }));
     if (slots <= 0) return 0;
   }
-  const candidates = await tx.agent.findMany({
-    where: {
-      status: 'AVAILABLE',
-      connected: true,
-      verticals: { has: call.vertical },
-      campaigns: { some: { campaignId: call.campaignId } },
-      AND: [
-        { offers: { none: { callId: call.id, status: { in: BLOCKING_OFFER_STATUSES } } } },
-        { offers: { none: { status: 'PENDING' } } },
-      ],
-    },
-    select: { id: true },
-    orderBy: [{ lastCallEndedAt: { sort: 'asc', nulls: 'first' } }, { statusSince: 'asc' }, { id: 'asc' }],
-    take: slots,
-  });
+  const candidates = await lockFreeCandidates(tx, call, slots);
   if (candidates.length === 0) return 0;
 
   const candidateIds = candidates.map((agent) => agent.id);

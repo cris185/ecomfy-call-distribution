@@ -29,17 +29,21 @@ const TX_OPTIONS = { maxWait: 15_000, timeout: 15_000 };
  * second waits and then reads what the first committed. Locks are always taken in the
  * order call → offers → agent, which rules out deadlocks between these operations.
  *
- * Effects are merged into `fx` only when the transaction commits.
+ * Effects are merged into `fx` only when the transaction commits. With skipIfLocked, a
+ * call somebody else is working on is skipped (returns null) instead of waited for.
  */
 export async function withCallLock<T>(
   ctx: Ctx,
   callId: string,
   fx: Effects,
   work: (tx: Tx, call: LockedCall, local: Effects) => Promise<T>,
+  options: { skipIfLocked?: boolean } = {},
 ): Promise<T | null> {
   const local = new Effects();
   const result = await ctx.prisma.$transaction(async (tx) => {
-    const locked = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM calls WHERE id = ${callId} FOR UPDATE`;
+    const locked = options.skipIfLocked
+      ? await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM calls WHERE id = ${callId} FOR UPDATE SKIP LOCKED`
+      : await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM calls WHERE id = ${callId} FOR UPDATE`;
     if (locked.length === 0) return { found: false as const };
     const call = await tx.call.findUniqueOrThrow({ where: { id: callId }, include: { campaign: true } });
     return { found: true as const, value: await work(tx, call, local) };

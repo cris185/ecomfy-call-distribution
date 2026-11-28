@@ -40,6 +40,7 @@ interface GatewayOptions {
  */
 export class SocketGateway implements Notifier {
   private readonly consoles = new Map<string, number>();
+  private readonly presence = new Map<string, Promise<void>>();
   private readonly dirtyCalls = new Set<string>();
   private readonly dirtyAgents = new Set<string>();
   private timer: NodeJS.Timeout | null = null;
@@ -100,7 +101,7 @@ export class SocketGateway implements Notifier {
     void socket.join(agentRoom(agentId));
     const open = (this.consoles.get(agentId) ?? 0) + 1;
     this.consoles.set(agentId, open);
-    if (open === 1) distribution.agentConnected(agentId).catch(() => socket.disconnect(true));
+    if (open === 1) this.inOrder(agentId, () => distribution.agentConnected(agentId), () => socket.disconnect(true));
 
     socket.on('disconnect', () => {
       const left = (this.consoles.get(agentId) ?? 1) - 1;
@@ -109,7 +110,23 @@ export class SocketGateway implements Notifier {
         return;
       }
       this.consoles.delete(agentId);
-      distribution.agentDisconnected(agentId).catch((error: unknown) => console.error('agentDisconnected', error));
+      this.inOrder(agentId, () => distribution.agentDisconnected(agentId));
+    });
+  }
+
+  /**
+   * A flapping connection fires connect/disconnect/connect in quick succession; running
+   * those writes one after another per agent keeps the last one the one that sticks.
+   */
+  private inOrder(agentId: string, work: () => Promise<void>, onError?: () => void): void {
+    const previous = this.presence.get(agentId) ?? Promise.resolve();
+    const next = previous.then(work).catch((error: unknown) => {
+      console.error(`presence update for ${agentId} failed`, error);
+      onError?.();
+    });
+    this.presence.set(agentId, next);
+    void next.finally(() => {
+      if (this.presence.get(agentId) === next) this.presence.delete(agentId);
     });
   }
 

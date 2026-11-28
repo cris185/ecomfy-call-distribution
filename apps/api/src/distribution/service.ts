@@ -5,6 +5,7 @@ import {
   agentDisconnected,
   dropVanishedAgents,
   markOfferDelivered,
+  offerIdleAgents,
   offerWaitingCalls,
   releaseWrappedUpAgents,
   setAgentStatus,
@@ -100,6 +101,7 @@ export class DistributionService {
           await expireDueCalls(this.ctx, fx);
           await releaseWrappedUpAgents(this.ctx, fx);
           await dropVanishedAgents(this.ctx, fx);
+          await offerIdleAgents(this.ctx, fx);
         });
       } while (this.sweepRequested);
     } finally {

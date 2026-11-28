@@ -35,6 +35,30 @@ const isRinging = async (ctx: Ctx, agentId: string) =>
   (await ctx.prisma.callOffer.count({ where: { agentId, status: 'PENDING' } })) > 0;
 
 /**
+ * Open calls this agent could ring for: calls nobody is ringing for first, then calls
+ * ringing with room in their group, oldest first within each. Found under load: walking
+ * plain oldest-first, a freed agent kept hitting calls that were already ringing and
+ * never reached the queued ones.
+ */
+function waitingCallsWithRoom(ctx: Ctx, agentId: string, campaignIds: string[], verticals: string[], now: Date) {
+  const ringGroupSize = ctx.settings.ringGroupSize;
+  return ctx.prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT c.id FROM calls c
+    WHERE c.status::text = ANY (${OPEN})
+      AND c.deadline > ${now}
+      AND c.campaign_id = ANY (${campaignIds})
+      AND c.vertical = ANY (${verticals})
+      AND NOT EXISTS (
+        SELECT 1 FROM call_offers o
+        WHERE o.call_id = c.id AND o.agent_id = ${agentId} AND o.status::text = ANY (${BLOCKING_OFFER_STATUSES})
+      )
+      AND (${ringGroupSize} = 0
+        OR (SELECT count(*) FROM call_offers o WHERE o.call_id = c.id AND o.status = 'PENDING') < ${ringGroupSize})
+    ORDER BY CASE WHEN c.status = 'RINGING' THEN 1 ELSE 0 END, c.received_at ASC
+    LIMIT 10`;
+}
+
+/**
  * Rings a newly free agent for the oldest waiting call they can take. Walks the queue
  * oldest first and stops as soon as the agent is ringing (one call at a time).
  */
@@ -42,25 +66,37 @@ export async function offerWaitingCalls(ctx: Ctx, fx: Effects, agentId: string):
   const now = ctx.clock.now();
   const agent = await ctx.prisma.agent.findUnique({ where: { id: agentId }, include: { campaigns: true } });
   if (!agent || agent.status !== 'AVAILABLE' || !agent.connected || (await isRinging(ctx, agentId))) return;
-  const waiting = await ctx.prisma.call.findMany({
-    where: {
-      status: { in: OPEN },
-      deadline: { gt: now },
-      campaignId: { in: agent.campaigns.map((link) => link.campaignId) },
-      vertical: { in: agent.verticals },
-      offers: { none: { agentId, status: { in: BLOCKING_OFFER_STATUSES } } },
-    },
-    orderBy: { receivedAt: 'asc' },
-    select: { id: true },
-    take: 25,
-  });
+  const waiting = await waitingCallsWithRoom(ctx, agentId, agent.campaigns.map((link) => link.campaignId), agent.verticals, now);
   for (const { id } of waiting) {
-    await withCallLock(ctx, id, fx, async (tx, call, local) => {
-      if (!isOpenCallStatus(call.status) || call.deadline <= now) return;
-      await settleOpenCall(tx, call, now, local, ctx.settings.ringGroupSize);
-    });
+    await withCallLock(
+      ctx,
+      id,
+      fx,
+      async (tx, call, local) => {
+        if (!isOpenCallStatus(call.status) || call.deadline <= now) return;
+        await settleOpenCall(tx, call, now, local, ctx.settings.ringGroupSize);
+      },
+      { skipIfLocked: true },
+    );
     if (await isRinging(ctx, agentId)) return;
   }
+}
+
+/**
+ * Safety net run by the sweeper: an agent who is free and not ringing while calls wait
+ * (because the call they would have taken was locked at the time, say) gets one now.
+ */
+export async function offerIdleAgents(ctx: Ctx, fx: Effects): Promise<void> {
+  const now = ctx.clock.now();
+  const waiting = await ctx.prisma.call.count({ where: { status: { in: OPEN }, deadline: { gt: now } } });
+  if (waiting === 0) return;
+  const idle = await ctx.prisma.agent.findMany({
+    where: { status: 'AVAILABLE', connected: true, offers: { none: { status: 'PENDING' } } },
+    select: { id: true },
+    orderBy: [{ lastCallEndedAt: { sort: 'asc', nulls: 'first' } }, { statusSince: 'asc' }],
+    take: 50,
+  });
+  for (const { id } of idle) await offerWaitingCalls(ctx, fx, id);
 }
 
 /** A console opened. It gets back whatever is still ringing for it. */
