@@ -1,0 +1,17 @@
+{
+  "name": "ecomfy-call-distribution",
+  "private": true,
+  "packageManager": "pnpm@10.27.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "db:up": "docker compose up -d --wait db",
+    "setup": "pnpm install && pnpm db:up && pnpm --filter @ecomfy/api db:migrate && pnpm --filter @ecomfy/api db:seed",
+    "dev": "pnpm db:up && pnpm --parallel --filter @ecomfy/api --filter @ecomfy/web dev",
+    "test": "pnpm db:up && pnpm --filter @ecomfy/api test",
+    "test:repeat": "pnpm db:up && pnpm --filter @ecomfy/api test:repeat",
+    "load": "pnpm --filter @ecomfy/api load",
+    "typecheck": "pnpm -r typecheck"
+  }
+}
