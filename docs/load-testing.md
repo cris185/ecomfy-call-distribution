@@ -138,3 +138,5 @@ y cada llamada tiene su recorrido completo, con los milisegundos de cada evento.
 - En una integración real, la mayor parte de la latencia está en 6→7 (el proveedor
   marca al agente). Usar softphones WebRTC ya registrados, en vez de llamar a un número
   PSTN del agente, ahorra segundos.
+
+Los reportes tal como los escribió el script están en [load-runs/](load-runs/).

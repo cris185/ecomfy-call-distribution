@@ -14,7 +14,7 @@ import { summarize, toMarkdown, type LoadReport } from './load-report';
  * after a human-like delay, talk, and hang up.
  *
  *   pnpm load --calls 500 --agents 500
- *   pnpm load --calls 500 --agents 50 --out ../../docs/load-test-50-agents.md
+ *   pnpm load --calls 500 --agents 50 --out ../../docs/load-runs/500-calls-50-agents.md
  */
 const { values: args } = parseArgs({
   options: {

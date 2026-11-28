@@ -19,7 +19,7 @@ una prueba de carga de 500 llamadas concurrentes.
 ## Puesta en marcha
 
 ```bash
-pnpm setup     # instala dependencias, levanta Postgres, migra y carga datos de ejemplo
+pnpm bootstrap # instala dependencias, levanta Postgres, migra y carga datos de ejemplo
 pnpm dev       # API en http://localhost:4000 y web en http://localhost:5173
 ```
 
