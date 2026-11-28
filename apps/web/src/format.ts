@@ -28,7 +28,7 @@ export const VERTICAL_LABEL: Record<Vertical, string> = {
 export const shortId = (id: string) => id.slice(0, 8);
 
 export const clock = (iso: string) =>
-  new Date(iso).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  new Date(iso).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 
 export function duration(ms: number | null | undefined): string {
   if (ms === null || ms === undefined || Number.isNaN(ms)) return '—';

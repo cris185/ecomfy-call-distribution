@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { AgentView, CampaignView } from '@ecomfy/shared';
 import { useNow, type useMonitor } from '../hooks/useMonitor';
 import { AgentConsole } from './AgentConsole';
 import { AgentEditor } from './AgentEditor';
 import { RacePanel } from './RacePanel';
+
+/** Each console is a socket; open a handful by default, the rest on demand. */
+const DEFAULT_OPEN_CONSOLES = 6;
 
 interface Props {
   monitor: ReturnType<typeof useMonitor>;
@@ -17,12 +20,18 @@ interface Props {
  */
 export function AgentsView({ monitor, campaigns, onAgentSaved }: Props) {
   const now = useNow();
-  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const [chosen, setChosen] = useState<Set<string> | null>(null);
   const [creating, setCreating] = useState(false);
-  const isOpen = (agentId: string) => !closed.has(agentId);
 
+  useEffect(() => {
+    if (chosen === null && monitor.agentList.length > 0) {
+      setChosen(new Set(monitor.agentList.slice(0, DEFAULT_OPEN_CONSOLES).map((agent) => agent.id)));
+    }
+  }, [chosen, monitor.agentList]);
+
+  const isOpen = (agentId: string) => chosen?.has(agentId) ?? false;
   const toggle = (agentId: string) =>
-    setClosed((prev) => {
+    setChosen((prev) => {
       const next = new Set(prev);
       if (next.has(agentId)) next.delete(agentId);
       else next.add(agentId);
@@ -49,6 +58,7 @@ export function AgentsView({ monitor, campaigns, onAgentSaved }: Props) {
             campaigns={campaigns}
             onSaved={(agent) => {
               onAgentSaved(agent);
+              setChosen((prev) => new Set(prev).add(agent.id));
               setCreating(false);
             }}
           />
