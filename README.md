@@ -9,6 +9,7 @@ una prueba de carga de 500 llamadas concurrentes.
 - [docs/design.md](docs/design.md): el ciclo de vida de la llamada y las decisiones del enunciado.
 - [docs/architecture.md](docs/architecture.md): diagrama de componentes, concurrencia, escalabilidad e integración con Twilio o Telnyx.
 - [docs/load-testing.md](docs/load-testing.md): resultados de carga, qué cambió gracias a ellos y dónde se mide la latencia.
+- **[docs/reto-1-estrategia.md](docs/reto-1-estrategia.md): Reto 1, la estrategia para mejorar la contactabilidad de los leads (incluye la pregunta final).**
 
 ## Requisitos
 
