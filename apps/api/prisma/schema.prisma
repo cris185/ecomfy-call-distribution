@@ -1,0 +1,150 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum CallStatus {
+  RECEIVED
+  QUEUED
+  RINGING
+  ASSIGNED
+  CONNECTED
+  COMPLETED
+  UNANSWERED
+  ABANDONED
+}
+
+enum AgentStatus {
+  AVAILABLE
+  BUSY
+  OFFLINE
+}
+
+enum OfferStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  LOST
+  CANCELLED
+  EXPIRED
+}
+
+model Campaign {
+  id        String          @id
+  name      String
+  createdAt DateTime        @default(now()) @map("created_at")
+  agents    AgentCampaign[]
+  calls     Call[]
+
+  @@map("campaigns")
+}
+
+model Agent {
+  id              String          @id @default(uuid())
+  name            String
+  status          AgentStatus     @default(OFFLINE)
+  statusSince     DateTime        @map("status_since")
+  /// Whether a console holds a socket. An agent can be AVAILABLE but unreachable.
+  connected       Boolean         @default(false)
+  disconnectedAt  DateTime?       @map("disconnected_at")
+  /// Set when a call ends; the agent stays BUSY until then.
+  wrapUpUntil     DateTime?       @map("wrap_up_until")
+  lastCallEndedAt DateTime?       @map("last_call_ended_at")
+  /// Values of VERTICALS in @ecomfy/shared, validated at the edge.
+  verticals       String[]        @default([])
+  createdAt       DateTime        @default(now()) @map("created_at")
+  campaigns       AgentCampaign[]
+  offers          CallOffer[]
+  wonCalls        Call[]          @relation("winner")
+
+  @@index([status, connected])
+  @@map("agents")
+}
+
+model AgentCampaign {
+  agentId    String   @map("agent_id")
+  campaignId String   @map("campaign_id")
+  agent      Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@id([agentId, campaignId])
+  @@index([campaignId])
+  @@map("agent_campaigns")
+}
+
+model Call {
+  id                 String      @id @default(uuid())
+  /// The provider's id for the call. Unique, so a resent webhook cannot create a second call.
+  providerCallId     String      @unique @map("provider_call_id")
+  provider           String
+  fromNumber         String      @map("from_number")
+  campaignId         String      @map("campaign_id")
+  vertical           String
+  status             CallStatus  @default(RECEIVED)
+  endReason          String?     @map("end_reason")
+  providerReceivedAt DateTime?   @map("provider_received_at")
+  receivedAt         DateTime    @map("received_at")
+  /// End of the answer window. Open calls past it become UNANSWERED.
+  deadline           DateTime
+  ringStartedAt      DateTime?   @map("ring_started_at")
+  assignedAt         DateTime?   @map("assigned_at")
+  connectedAt        DateTime?   @map("connected_at")
+  endedAt            DateTime?   @map("ended_at")
+  winnerAgentId      String?     @map("winner_agent_id")
+  campaign           Campaign    @relation(fields: [campaignId], references: [id])
+  winner             Agent?      @relation("winner", fields: [winnerAgentId], references: [id])
+  offers             CallOffer[]
+  events             CallEvent[]
+
+  @@index([status, deadline])
+  @@index([receivedAt])
+  @@map("calls")
+}
+
+model CallOffer {
+  callId       String      @map("call_id")
+  agentId      String      @map("agent_id")
+  status       OfferStatus @default(PENDING)
+  offeredAt    DateTime    @map("offered_at")
+  deliveredAt  DateTime?   @map("delivered_at")
+  respondedAt  DateTime?   @map("responded_at")
+  cancelReason String?     @map("cancel_reason")
+  call         Call        @relation(fields: [callId], references: [id], onDelete: Cascade)
+  agent        Agent       @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@id([callId, agentId])
+  @@index([agentId, status])
+  @@map("call_offers")
+}
+
+model CallEvent {
+  id      BigInt   @id @default(autoincrement())
+  callId  String   @map("call_id")
+  agentId String?  @map("agent_id")
+  type    String
+  data    Json?
+  at      DateTime
+  call    Call     @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@index([callId, at])
+  @@index([type, at])
+  @@map("call_events")
+}
+
+/// Every webhook the providers sent, once. A repeat only bumps duplicate_count.
+model ProviderEvent {
+  provider        String
+  providerEventId String   @map("provider_event_id")
+  type            String
+  providerCallId  String   @map("provider_call_id")
+  receivedAt      DateTime @map("received_at")
+  duplicateCount  Int      @default(0) @map("duplicate_count")
+
+  @@id([provider, providerEventId])
+  @@index([receivedAt])
+  @@map("provider_events")
+}
